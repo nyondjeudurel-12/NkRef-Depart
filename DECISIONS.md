@@ -1,5 +1,3 @@
-﻿# DECISIONS.md
-
 ## Décision 1 — Utilisation du dépôt de départ officiel
 
 **Date :** 6 décembre 2026

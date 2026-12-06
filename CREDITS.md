@@ -1,5 +1,3 @@
-﻿# CREDITS.md
-
 ## Contributions de l'équipe
 
 - NYONDJEU TCHOUFACK FRANCK DUREL : développement et documentation.
