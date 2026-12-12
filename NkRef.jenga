@@ -10,7 +10,7 @@ from Jenga import *
 from Jenga.GlobalToolchains import RegisterJengaGlobalToolchains
 
 kitpaths("Kits")
-loadkit("NKCanvasReseau")
+loadkit("C:/Users/Administrator/OneDrive/Desktop/Projet du Teuguis/NkRef-Depart/Kits/NKCanvasReseau-1.1.0-windows-x86_64-clang18-libcxx-statique/NKCanvasReseau")
 
 with workspace("NkRef"):
     RegisterJengaGlobalToolchains()
