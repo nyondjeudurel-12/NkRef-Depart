@@ -1479,7 +1479,6 @@ bool sessionActive = false;     // Indique si une séance est en cours
                 }
             }
 
-            if (auto *kp = ev->As<NkKeyPressEvent>()) {
                 if (auto *kp = ev->As<NkKeyPressEvent>()) {
                     const NkKey k = kp->GetKey();
                     const bool ctrl = kp->GetModifiers().ctrl;
@@ -1564,7 +1563,7 @@ bool sessionActive = false;     // Indique si une séance est en cours
                         titleCooldown = 0;
                     }
                 }
-            }
+
 
             if (auto *df = ev->As<NkDropFileEvent>()) {
                 // (20/11/2026) UNE PLANCHE DEPOSEE S'OUVRE. Rodolf : « quand je glisse un .nkref, rien ne se charge ;
