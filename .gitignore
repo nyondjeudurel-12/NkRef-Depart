@@ -22,3 +22,6 @@ pyrightconfig.json
 *.sauvegarde
 
 *.sauvegarde
+
+# Journaux generes pendant l'execution
+logs/

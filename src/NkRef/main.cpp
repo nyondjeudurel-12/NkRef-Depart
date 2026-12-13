@@ -669,7 +669,8 @@ int nkmain(const NkEntryState &state) {
 
     // ── Séance de croquis ─────────────────────────────
     bool sessionActive = false;
-  
+    bool sessionPaused = false; // Indique si la séance est en pause.
+      
     float32 poseDuration = 60.0f; // Une pose dure 60 secondes.
     float32 poseElapsed = 0.0f;   // Temps écoulé sur la pose actuelle.
 
@@ -1217,7 +1218,7 @@ int nkmain(const NkEntryState &state) {
     while (running && window.IsOpen()) {
         const float32 dt = clock.Tick().delta;
         // Mise à jour du chronomètre de la séance.
-       if (sessionActive && !clock.IsPaused()) {
+       if (sessionActive && !sessionPaused) {
             poseElapsed += dt;
 
             // La durée de la pose est terminée.
@@ -1467,6 +1468,8 @@ int nkmain(const NkEntryState &state) {
                     doOpen();
                 } else if (k == NkKey::NK_K && ctrl) {
                     doNew(); // Nouvelle planche — Ctrl+K, comme PureRef (New Scene)
+                } else if (k == NkKey::NK_P && !ctrl && sessionActive) {
+                        sessionPaused = !sessionPaused;
                 } else if (k == NkKey::NK_D && !ctrl) {
                     penMode = !penMode; // bascule crayon (aussi dans le panneau)
                 } else if (k == NkKey::NK_G && !ctrl) {
@@ -1685,6 +1688,30 @@ int nkmain(const NkEntryState &state) {
                 } else {
                     nkgui::Text(gui, "(aucune image active)");
                 }
+                // ── Séance de croquis ─────────────────────
+                if (nkgui::CollapsingHeader(gui, "Seance de croquis")) {
+                    // Bouton pour démarrer ou recommencer une séance.
+                    if (!sessionActive) {
+                        if (nkgui::Button(gui, "Demarrer la seance")) {
+                            sessionActive = true;
+                            sessionPaused = false;
+                            poseElapsed = 0.0f;
+                        }
+                    } else {
+                        nkgui::Text(gui, "Seance en cours");
+                    }
+
+                    // Affichage du temps écoulé.
+                    const int32 elapsedSeconds = (int32)poseElapsed;
+                    const int32 minutes = elapsedSeconds / 60;
+                    const int32 seconds = elapsedSeconds % 60;
+
+                    char timerLabel[40];
+                    NkSnprintf(timerLabel, sizeof(timerLabel),
+                               "Temps ecoule : %02d:%02d", minutes, seconds);
+                    nkgui::Text(gui, timerLabel);
+                }
+
                 if (nkgui::CollapsingHeader(gui, "Gestes")) {
                     nkgui::Text(gui, "Molette : zoom au curseur");
                     nkgui::Text(gui, "Milieu / Espace+glisser : pan");
