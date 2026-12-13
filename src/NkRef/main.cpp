@@ -667,7 +667,16 @@ int nkmain(const NkEntryState &state) {
     constexpr float32 kMenuW = 228.0f, kMenuH = 620.0f, kSubW = 210.0f, kSubH = 250.0f;
     NkClock clock;
 
+    // ── Séance de croquis ─────────────────────────────
+    bool sessionActive = false;
+  
+    float32 poseDuration = 60.0f; // Une pose dure 60 secondes.
+    float32 poseElapsed = 0.0f;   // Temps écoulé sur la pose actuelle.
+
+    int32 sessionImageIndex = -1; // Image actuellement affichée.
+    uint32 sessionPoseCount = 0;  // Nombre de poses présentées.
     NkAgentHooks agent;
+
     agent.Read();
     int32 agentFrame = 0;
 
@@ -1207,6 +1216,15 @@ int nkmain(const NkEntryState &state) {
 
     while (running && window.IsOpen()) {
         const float32 dt = clock.Tick().delta;
+        // Mise à jour du chronomètre de la séance.
+       if (sessionActive && !clock.IsPaused()) {
+            poseElapsed += dt;
+
+            // La durée de la pose est terminée.
+            if (poseElapsed >= poseDuration) {
+                sessionActive = false;
+            }
+        }
         const bool spaceDown = events.GetInputState().keyboard.IsKeyPressed(NkKey::NK_SPACE);
         const math::NkVec2u szNow = target.GetSize();
         const math::NkVec2f vp{(float32)szNow.x, (float32)szNow.y};
