@@ -1218,14 +1218,24 @@ int nkmain(const NkEntryState &state) {
     while (running && window.IsOpen()) {
         const float32 dt = clock.Tick().delta;
         // Mise à jour du chronomètre de la séance.
+       // Mise à jour du chronomètre de la séance.
        if (sessionActive && !sessionPaused) {
-            poseElapsed += dt;
+           poseElapsed += dt;
 
-            // La durée de la pose est terminée.
-            if (poseElapsed >= poseDuration) {
-                sessionActive = false;
-            }
-        }
+           // La durée de la pose actuelle est terminée.
+           if (poseElapsed >= poseDuration) {
+               poseElapsed = 0.0f;
+
+               // Vérifier s'il reste une image à présenter.
+               if (sessionImageIndex + 1 < (int32)board.items.Size()) {
+                   sessionImageIndex++;
+                   sessionPoseCount++;
+               } else {
+                   // Toutes les images ont été présentées.
+                   sessionActive = false;
+               }
+           }
+       }
         const bool spaceDown = events.GetInputState().keyboard.IsKeyPressed(NkKey::NK_SPACE);
         const math::NkVec2u szNow = target.GetSize();
         const math::NkVec2f vp{(float32)szNow.x, (float32)szNow.y};
@@ -2028,6 +2038,8 @@ int nkmain(const NkEntryState &state) {
         // VISIBLE (le GPU de cette machine n'aime pas les pics — et dessiner
         // hors écran ne sert à rien).
         for (usize i = 0; i < board.items.Size(); ++i) {
+            if (sessionActive && (int32)i != sessionImageIndex)
+                continue;
             const nkref::NkRefItem &it = board.items[i];
             NkTexture *tex = textures[i];
             if (!tex || !tex->IsValid())
