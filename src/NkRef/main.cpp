@@ -631,10 +631,18 @@ int nkmain(const NkEntryState &state) {
     // encodé pour un collage) — même index que board.items/textures. C'est ce
     // que le .nkref embarque : l'affichage peut être réduit, les données non.
     NkVector<NkVector<uint8>> sources;
-        // Gestion des séances de croquis
-NkVector<uint32> sessionImages; // Indices des images dans l'ordre aléatoire
-usize sessionIndex = 0;         // Position de l'image actuelle
-bool sessionActive = false;     // Indique si une séance est en cours
+           // Gestion des séances de croquis
+    NkVector<uint32> sessionImages; // Indices des images dans l'ordre aléatoire
+    usize sessionIndex = 0;         // Position de l'image actuelle
+
+    bool sessionActive = false;     // Indique si une séance est en cours
+    bool sessionPaused = false;     // Indique si la séance est en pause
+
+    float32 poseDuration = 60.0f;   // Durée d'une pose en secondes
+    float32 poseElapsed = 0.0f;     // Temps écoulé sur la pose actuelle
+
+    int32 sessionImageIndex = -1;   // Image actuellement affichée
+    uint32 sessionPoseCount = 0;    // Nombre de poses présentée
     auto &alloc = memory::NkGetDefaultAllocator();
 
     // ── La planche en tant que FICHIER ──────────────────────────────────────
@@ -695,7 +703,6 @@ bool sessionActive = false;     // Indique si une séance est en cours
     // "Epaisseur (p...".
     constexpr float32 kMenuW = 228.0f, kMenuH = 620.0f, kSubW = 210.0f, kSubH = 250.0f;
     NkClock clock;
-
     NkAgentHooks agent;
     agent.Read();
     int32 agentFrame = 0;
@@ -1236,37 +1243,46 @@ bool sessionActive = false;     // Indique si une séance est en cours
 
     while (running && window.IsOpen()) {
         const float32 dt = clock.Tick().delta;
+               // Mise à jour du chronomètre de la séance.
+        if (sessionActive && !sessionPaused) {
+            poseElapsed += dt;
+
+            // La durée de la pose est terminée.
+            if (poseElapsed >= poseDuration) {
+                sessionActive = false;
+            }
+        }
+
         const bool spaceDown = events.GetInputState().keyboard.IsKeyPressed(NkKey::NK_SPACE);
         const math::NkVec2u szNow = target.GetSize();
         const math::NkVec2f vp{(float32)szNow.x, (float32)szNow.y};
-        // Adapter automatiquement l'image à la taille de la fenêtre.
         auto cadrerImageSession = [&](uint32 index) {
-                // Récupérer l'image à afficher.
-                const nkref::NkRefItem &it = board.items[index];
+            // Récupérer l'image à afficher.
+            const nkref::NkRefItem &it = board.items[index];
 
-                // Vérifier que les dimensions sont valides.
-                if (it.texW == 0 || it.texH == 0 || it.scale <= 0.0f)
-                        return;
+            // Vérifier que les dimensions sont valides.
+            if (it.texW == 0 || it.texH == 0 || it.scale <= 0.0f)
+                return;
 
-                // Centrer la caméra sur l'image.
-                view.center = it.pos;
+            // Centrer la caméra sur l'image.
+            view.center = it.pos;
 
-                // Calculer les dimensions de l'image.
-                const float32 largeur = (float32)it.texW * it.scale;
-                const float32 hauteur = (float32)it.texH * it.scale;
+            // Calculer les dimensions de l'image.
+            const float32 largeur = (float32)it.texW * it.scale;
+            const float32 hauteur = (float32)it.texH * it.scale;
 
-                // Calculer le zoom pour faire tenir l'image dans la fenêtre.
-                const float32 zoomX = vp.x / largeur;
-                const float32 zoomY = vp.y / hauteur;
+            // Calculer le zoom pour faire tenir l'image dans la fenêtre.
+            const float32 zoomX = vp.x / largeur;
+            const float32 zoomY = vp.y / hauteur;
 
-                view.zoom = (zoomX < zoomY ? zoomX : zoomY) * 0.90f;
+            view.zoom = (zoomX < zoomY ? zoomX : zoomY) * 0.90f;
 
-                // Respecter les limites de zoom du moteur.
-                if (view.zoom < nkref::NkRefView::kZoomMin)
-                        view.zoom = nkref::NkRefView::kZoomMin;
+            // Respecter les limites de zoom du moteur.
+            if (view.zoom < nkref::NkRefView::kZoomMin)
+                view.zoom = nkref::NkRefView::kZoomMin;
 
-                if (view.zoom > nkref::NkRefView::kZoomMax)
-                        view.zoom = nkref::NkRefView::kZoomMax;
+            if (view.zoom > nkref::NkRefView::kZoomMax)
+                view.zoom = nkref::NkRefView::kZoomMax;
         };
 
         // ── Événements ──────────────────────────────────────────────────────
@@ -1547,6 +1563,8 @@ bool sessionActive = false;     // Indique si une séance est en cours
                         doOpen();
                     } else if (k == NkKey::NK_K && ctrl) {
                         doNew();
+                     } else if (k == NkKey::NK_P && !ctrl && sessionActive) {
+                        sessionPaused = !sessionPaused;
                     } else if (k == NkKey::NK_D && !ctrl) {
                         penMode = !penMode;
                     } else if (k == NkKey::NK_G && !ctrl) {
@@ -1563,8 +1581,7 @@ bool sessionActive = false;     // Indique si une séance est en cours
                         titleCooldown = 0;
                     }
                 }
-
-
+           
             if (auto *df = ev->As<NkDropFileEvent>()) {
                 // (20/11/2026) UNE PLANCHE DEPOSEE S'OUVRE. Rodolf : « quand je glisse un .nkref, rien ne se charge ;
                 // avec Ctrl+O, ca marche ». Cause : CHAQUE fichier depose allait a addImageFromFile, qui decode une
@@ -1761,6 +1778,31 @@ bool sessionActive = false;     // Indique si une séance est en cours
                 } else {
                     nkgui::Text(gui, "(aucune image active)");
                 }
+
+                // ── Séance de croquis ─────────────────────
+                if (nkgui::CollapsingHeader(gui, "Seance de croquis")) {
+                    // Bouton pour démarrer ou recommencer une séance.
+                    if (!sessionActive) {
+                        if (nkgui::Button(gui, "Demarrer la seance")) {
+                            sessionActive = true;
+                            sessionPaused = false;
+                            poseElapsed = 0.0f;
+                        }
+                    } else {
+                        nkgui::Text(gui, "Seance en cours");
+                    }
+
+                    // Affichage du temps écoulé.
+                    const int32 elapsedSeconds = (int32)poseElapsed;
+                    const int32 minutes = elapsedSeconds / 60;
+                    const int32 seconds = elapsedSeconds % 60;
+
+                    char timerLabel[40];
+                    NkSnprintf(timerLabel, sizeof(timerLabel),
+                               "Temps ecoule : %02d:%02d", minutes, seconds);
+                    nkgui::Text(gui, timerLabel);
+                }
+
                 if (nkgui::CollapsingHeader(gui, "Gestes")) {
                     nkgui::Text(gui, "Molette : zoom au curseur");
                     nkgui::Text(gui, "Milieu / Espace+glisser : pan");
@@ -2413,8 +2455,8 @@ bool sessionActive = false;     // Indique si une séance est en cours
         if (agent.exitFrame > 0 && agentFrame >= agent.exitFrame)
             running = false; // >= : même si une frame saute, on sort toujours
 
-        NkChrono::Sleep(8.0);
-    }
+      NkChrono::Sleep(8.0);
+  }
 
     // Libération des textures AVANT la mort du contexte GL (target vit encore).
     for (usize i = 0; i < textures.Size(); ++i)
