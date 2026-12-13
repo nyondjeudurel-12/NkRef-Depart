@@ -1691,15 +1691,21 @@ int nkmain(const NkEntryState &state) {
                 // ── Séance de croquis ─────────────────────
                 if (nkgui::CollapsingHeader(gui, "Seance de croquis")) {
                     // Bouton pour démarrer ou recommencer une séance.
-                    if (!sessionActive) {
-                        if (nkgui::Button(gui, "Demarrer la seance")) {
-                            sessionActive = true;
-                            sessionPaused = false;
-                            poseElapsed = 0.0f;
-                        }
-                    } else {
-                        nkgui::Text(gui, "Seance en cours");
-                    }
+                   if (!sessionActive) {
+                       if (board.items.Empty()) {
+                           nkgui::Text(gui, "Ajoutez une image avant de demarrer.");
+                       } else if (nkgui::Button(gui, "Demarrer la seance")) {
+                           sessionActive = true;
+                           sessionPaused = false;
+                           poseElapsed = 0.0f;
+
+                           // La séance commence avec la première image de la planche.
+                           sessionImageIndex = 0;
+                           sessionPoseCount = 1;
+                       }
+                   } else {
+                       nkgui::Text(gui, "Seance en cours");
+                   }
 
                     // Affichage du temps écoulé.
                     const int32 elapsedSeconds = (int32)poseElapsed;
