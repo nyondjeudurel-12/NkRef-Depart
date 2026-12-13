@@ -17,7 +17,7 @@ Verifier que les nouvelles fonctionnalites fonctionnent sans casser les fonction
 | IMG-02 | Appuyer sur F5 | Une seule image apparait | Reussi |
 | IMG-03 | Fleche droite | Image suivante affichee | Reussi |
 | IMG-04 | Fleche gauche | Image precedente affichee | Reussi |
-| IMG-05 | Parcourir les images | Aucune repetition avant la fin | A verifier |
+| IMG-05 | Parcourir les images | Aucune repetition avant la fin | Reussi |
 | IMG-06 | Appuyer sur Echap | Planche complete restauree | Reussi |
 
 ## 4. Tests du minuteur - Gabriel
@@ -52,4 +52,5 @@ Resultat : compilation reussie lors des essais precedents.
 
 Les statuts doivent etre actualises apres execution des tests sur la branche main.
 Les fonctionnalites non verifiees ne doivent pas etre declarees reussies.
+
 
