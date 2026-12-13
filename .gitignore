@@ -25,3 +25,5 @@ pyrightconfig.json
 
 # Journaux generes pendant l'execution
 logs/
+
+nkref_sessions.txt

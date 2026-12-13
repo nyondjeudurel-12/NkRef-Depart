@@ -57,6 +57,7 @@
 #include "NKCanvas/UI/NkGuiCanvasBackend.h"
 #include "NKMemory/NkUniquePtr.h"
 #include "NKTime/NkClock.h"
+#include "NKTime/NkDate.h" // Gestion de la date des séances.
 
 #include "NKWindow/Core/NkDialogs.h" // Ouvrir/Enregistrer natifs
 #include "NKCore/NkTraits.h"         // NkMove (transferts d'octets sans copie)
@@ -673,7 +674,8 @@ int nkmain(const NkEntryState &state) {
 
     float32 poseDuration = 60.0f; // Une pose dure 60 secondes.
     float32 poseElapsed = 0.0f;   // Temps écoulé sur la pose actuelle.
-
+    float32 sessionElapsed = 0.0f; // Durée totale de la séance, hors pauses.
+    
     int32 sessionImageIndex = -1; // Image actuellement affichée.
     uint32 sessionPoseCount = 0;  // Nombre de poses présentées.
     NkAgentHooks agent;
@@ -1038,7 +1040,47 @@ int nkmain(const NkEntryState &state) {
             recents.PushBack(cur);
     };
     loadRecents();
+    // ── Historique des séances de croquis ─────────────────────
+    NkVector<NkString> sessionHistory;
 
+    // Charger les anciennes séances depuis le fichier.
+    auto loadSessionHistory = [&]() {
+        NkVector<nk_uint8> in = NkFile::ReadAllBytes("nkref_sessions.txt");
+        NkString cur;
+
+        for (usize i = 0; i < in.Size(); ++i) {
+            if (in[i] == '\n' || in[i] == '\r') {
+                if (!cur.Empty()) {
+                    sessionHistory.PushBack(cur);
+                    cur = NkString();
+                }
+            } else {
+                const char one[2] = {(char)in[i], '\0'};
+                cur += one;
+            }
+        }
+
+        if (!cur.Empty())
+            sessionHistory.PushBack(cur);
+    };
+
+    // Enregistrer toutes les séances dans le fichier.
+    auto saveSessionHistory = [&]() {
+        NkVector<nk_uint8> out;
+
+        for (usize i = 0; i < sessionHistory.Size(); ++i) {
+            const char *s = sessionHistory[i].CStr();
+
+            for (usize k = 0; s[k]; ++k)
+                out.PushBack((nk_uint8)s[k]);
+
+            out.PushBack('\n');
+        }
+
+        NkFile::WriteAllBytes("nkref_sessions.txt", out);
+    };
+
+    loadSessionHistory();
     // Enregistre la planche à `path`. Sérialisation DÉTERMINISTE : deux
     // enregistrements de la même planche = mêmes octets (test de round-trip).
     auto saveBoardTo = [&](const NkString &path) -> bool {
@@ -1221,6 +1263,7 @@ int nkmain(const NkEntryState &state) {
        // Mise à jour du chronomètre de la séance.
        if (sessionActive && !sessionPaused) {
            poseElapsed += dt;
+           sessionElapsed += dt;
 
            // La durée de la pose actuelle est terminée.
            if (poseElapsed >= poseDuration) {
@@ -1230,8 +1273,28 @@ int nkmain(const NkEntryState &state) {
                if (sessionImageIndex + 1 < (int32)board.items.Size()) {
                    sessionImageIndex++;
                    sessionPoseCount++;
-               } else {
+                } else {
                    // Toutes les images ont été présentées.
+
+                   // Récupérer la date du jour.
+                   NkString date = nkentseu::NkDate::GetCurrent().ToString();
+
+                   // Préparer les informations de la séance.
+                   char details[80];
+                   NkSnprintf(details, sizeof(details),
+                              "%d poses | %d secondes",
+                              (int32)sessionPoseCount,
+                              (int32)sessionElapsed);
+
+                   // Construire et enregistrer la ligne d'historique.
+                   NkString record;
+                   record += date.CStr();
+                   record += " | ";
+                   record += details;
+
+                   sessionHistory.PushBack(record);
+                   saveSessionHistory();
+
                    sessionActive = false;
                }
            }
@@ -1487,11 +1550,31 @@ int nkmain(const NkEntryState &state) {
                             if (sessionImageIndex + 1 < (int32)board.items.Size()) {
                                 sessionImageIndex++;
                                 sessionPoseCount++;
-                            } else {
-                                // La dernière pose est terminée.
-                                sessionActive = false;
-                                sessionPaused = false;
-                            }
+                          } else {
+                              // La dernière pose est terminée.
+
+                              // Récupérer la date du jour.
+                              NkString date = nkentseu::NkDate::GetCurrent().ToString();
+
+                              // Préparer les informations de la séance.
+                              char details[80];
+                              NkSnprintf(details, sizeof(details),
+                                         "%d poses | %d secondes",
+                                         (int32)sessionPoseCount,
+                                         (int32)sessionElapsed);
+
+                              // Construire et enregistrer la ligne d'historique.
+                              NkString record;
+                              record += date.CStr();
+                              record += " | ";
+                              record += details;
+
+                              sessionHistory.PushBack(record);
+                              saveSessionHistory();
+
+                              sessionActive = false;
+                              sessionPaused = false;
+                          }
                 } else if (k == NkKey::NK_D && !ctrl) {
                     penMode = !penMode; // bascule crayon (aussi dans le panneau)
                 } else if (k == NkKey::NK_G && !ctrl) {
@@ -1720,7 +1803,8 @@ int nkmain(const NkEntryState &state) {
                            sessionActive = true;
                            sessionPaused = false;
                            poseElapsed = 0.0f;
-
+                           sessionElapsed = 0.0f; // Reinitialiser la duree totale.
+                           
                            // La séance commence avec la première image de la planche.
                            sessionImageIndex = 0;
                            sessionPoseCount = 1;
@@ -1739,7 +1823,16 @@ int nkmain(const NkEntryState &state) {
                                "Temps ecoule : %02d:%02d", minutes, seconds);
                     nkgui::Text(gui, timerLabel);
                 }
-
+                // ── Historique des séances ─────────────────
+                        if (nkgui::CollapsingHeader(gui, "Historique des seances")) {
+                            if (sessionHistory.Empty()) {
+                                nkgui::Text(gui, "Aucune seance enregistree.");
+                            } else {
+                                for (usize i = 0; i < sessionHistory.Size(); ++i) {
+                                    nkgui::Text(gui, sessionHistory[i].CStr());
+                                }
+                            }
+                        }        
                 if (nkgui::CollapsingHeader(gui, "Gestes")) {
                     nkgui::Text(gui, "Molette : zoom au curseur");
                     nkgui::Text(gui, "Milieu / Espace+glisser : pan");
