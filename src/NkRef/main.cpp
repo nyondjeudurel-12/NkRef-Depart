@@ -670,7 +670,7 @@ int nkmain(const NkEntryState &state) {
     // ── Séance de croquis ─────────────────────────────
     bool sessionActive = false;
     bool sessionPaused = false; // Indique si la séance est en pause.
-      
+
     float32 poseDuration = 60.0f; // Une pose dure 60 secondes.
     float32 poseElapsed = 0.0f;   // Temps écoulé sur la pose actuelle.
 
@@ -1480,6 +1480,18 @@ int nkmain(const NkEntryState &state) {
                     doNew(); // Nouvelle planche — Ctrl+K, comme PureRef (New Scene)
                 } else if (k == NkKey::NK_P && !ctrl && sessionActive) {
                         sessionPaused = !sessionPaused;
+                } else if (k == NkKey::NK_N && !ctrl && sessionActive) {
+                            // Passer manuellement à la pose suivante.
+                            poseElapsed = 0.0f;
+
+                            if (sessionImageIndex + 1 < (int32)board.items.Size()) {
+                                sessionImageIndex++;
+                                sessionPoseCount++;
+                            } else {
+                                // La dernière pose est terminée.
+                                sessionActive = false;
+                                sessionPaused = false;
+                            }
                 } else if (k == NkKey::NK_D && !ctrl) {
                     penMode = !penMode; // bascule crayon (aussi dans le panneau)
                 } else if (k == NkKey::NK_G && !ctrl) {
