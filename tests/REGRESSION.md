@@ -13,12 +13,12 @@ Verifier que les nouvelles fonctionnalites fonctionnent sans casser les fonction
 
 | ID | Test | Resultat attendu | Statut |
 |---|---|---|---|
-| IMG-01 | Importer trois images | Les images sont ajoutees | A tester |
-| IMG-02 | Appuyer sur F5 | Une seule image apparait | Reussi lors du test manuel |
-| IMG-03 | Fleche droite | Image suivante affichee | Reussi lors du test manuel |
-| IMG-04 | Fleche gauche | Image precedente affichee | Reussi lors du test manuel |
+| IMG-01 | Importer trois images | Les images sont ajoutees | Reussi |
+| IMG-02 | Appuyer sur F5 | Une seule image apparait | Reussi |
+| IMG-03 | Fleche droite | Image suivante affichee | Reussi |
+| IMG-04 | Fleche gauche | Image precedente affichee | Reussi |
 | IMG-05 | Parcourir les images | Aucune repetition avant la fin | A verifier |
-| IMG-06 | Appuyer sur Echap | Planche complete restauree | Reussi lors du test manuel |
+| IMG-06 | Appuyer sur Echap | Planche complete restauree | Reussi |
 
 ## 4. Tests du minuteur - Gabriel
 
@@ -37,10 +37,10 @@ Verifier que les nouvelles fonctionnalites fonctionnent sans casser les fonction
 
 | ID | Test | Resultat attendu | Statut |
 |---|---|---|---|
-| REG-01 | Deplacer une image | Deplacement fonctionnel | A tester |
-| REG-02 | Zoomer et dezoomer | Zoom fonctionnel | A tester |
-| REG-03 | Enregistrer une planche | Enregistrement fonctionnel | A tester |
-| REG-04 | Fermer NkRef | Fermeture normale | Reussi lors d'un test manuel |
+| REG-01 | Deplacer une image | Deplacement fonctionnel | Reussi |
+| REG-02 | Zoomer et dezoomer | Zoom fonctionnel | Reussi |
+| REG-03 | Enregistrer une planche | Enregistrement fonctionnel | Reussi |
+| REG-04 | Fermer NkRef | Fermeture normale | Reussi |
 
 ## 6. Compilation
 
@@ -52,3 +52,4 @@ Resultat : compilation reussie lors des essais precedents.
 
 Les statuts doivent etre actualises apres execution des tests sur la branche main.
 Les fonctionnalites non verifiees ne doivent pas etre declarees reussies.
+
