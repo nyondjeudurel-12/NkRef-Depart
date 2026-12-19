@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 // ============================================================================
 // NkRefBoard.h — le MODÈLE de la planche de références, PUR (aucune dépendance
 // rendu). C'est lui que l'Étape 2 sérialisera dans le .nkref.
@@ -363,9 +363,19 @@ namespace nkref {
 			void ClearStrokes() {
 				strokes.Clear();
 			}
+                // Permet de sauvegarder et restaurer la numérotation des images.
+                public:
+                        uint32 GetNextId() const {
+                                return mNextId;
+                        }
 
-		private:
-			uint32 mNextId = 1;
-	};
+                        void SetNextId(uint32 nextId) {
+                                mNextId = nextId;
+                        }
+
+                private:
+
+                        uint32 mNextId = 1;
+};
 
 } // namespace nkref

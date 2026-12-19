@@ -631,6 +631,39 @@ int nkmain(const NkEntryState &state) {
     // encodé pour un collage) — même index que board.items/textures. C'est ce
     // que le .nkref embarque : l'affichage peut être réduit, les données non.
     NkVector<NkVector<uint8>> sources;
+    // État complet d'une planche pour l'annulation et le rétablissement.
+    struct BoardSnapshot {
+        NkVector<nkref::NkRefItem> items;
+        NkVector<nkref::NkRefStroke> strokes;
+        NkVector<NkVector<uint8>> sources;
+        int32 active = -1;
+        uint32 nextId = 1;
+    };
+
+    // Historiques des actions annulées et rétablies.
+    NkVector<BoardSnapshot> undoHistory;
+    NkVector<BoardSnapshot> redoHistory;
+    // Copie l'état actuel de la planche dans un instantané.
+    auto captureSnapshot = [&]() {
+        BoardSnapshot snapshot;
+        snapshot.items = board.items;
+        snapshot.strokes = board.strokes;
+        snapshot.sources = sources;
+        snapshot.active = board.active;
+        snapshot.nextId = board.GetNextId();
+        return snapshot;
+    };
+
+    // Enregistre l'état actuel avant une nouvelle action.
+    auto pushUndoSnapshot = [&]() {
+        undoHistory.PushBack(captureSnapshot());
+
+        // Limite l'historique à 20 états pour éviter une consommation excessive de mémoire.
+        if (undoHistory.Size() > 20)
+            undoHistory.RemoveAt(0);
+
+        redoHistory.Clear();
+    };
            // Gestion des séances de croquis
     NkVector<uint32> sessionImages; // Indices des images dans l'ordre aléatoire
     usize sessionIndex = 0;         // Position de l'image actuelle
@@ -648,6 +681,79 @@ int nkmain(const NkEntryState &state) {
     // ── La planche en tant que FICHIER ──────────────────────────────────────
     NkString boardPath;         // vide = « sans titre »
     bool boardDirty = false; // l'étoile du titre (indicateur non-enregistré)
+// Restaure une planche et reconstruit ses textures.
+auto restoreSnapshot = [&](const BoardSnapshot &snapshot) {
+    NkVector<NkTexture *> newTextures;
+
+    // Vérifie que chaque image possède ses données.
+    if (snapshot.sources.Size() != snapshot.items.Size())
+        return false;
+
+    // Reconstruit les textures à partir des images sauvegardées.
+    for (usize i = 0; i < snapshot.sources.Size(); ++i) {
+        NkImage img;
+        NkTexture *tex = nullptr;
+
+        if (img.LoadFromMemory(
+                snapshot.sources[i].Data(),
+                (usize)snapshot.sources[i].Size())) {
+            tex = alloc.New<NkTexture>();
+            if (tex && !tex->LoadFromImage(*target.GetRenderer(), img)) {
+                alloc.Delete(tex);
+                tex = nullptr;
+            }
+        }
+
+        if (!tex) {
+            for (usize j = 0; j < newTextures.Size(); ++j)
+                alloc.Delete(newTextures[j]);
+            return false;
+        }
+
+        newTextures.PushBack(tex);
+    }
+
+    // Remplace les anciennes textures et restaure les données.
+    for (usize i = 0; i < textures.Size(); ++i)
+        alloc.Delete(textures[i]);
+
+    textures = traits::NkMove(newTextures);
+    board.items = snapshot.items;
+    board.strokes = snapshot.strokes;
+    sources = snapshot.sources;
+    board.active = snapshot.active;
+    board.SetNextId(snapshot.nextId);
+
+    boardDirty = true;
+    return true;
+};
+// Annule la dernière action.
+auto undo = [&]() {
+    if (undoHistory.Empty())
+        return;
+
+    redoHistory.PushBack(captureSnapshot());
+
+    const usize last = undoHistory.Size() - 1;
+    if (restoreSnapshot(undoHistory[last]))
+        undoHistory.RemoveAt(last);
+    else
+        redoHistory.RemoveAt(redoHistory.Size() - 1);
+};
+
+// Rétablit la dernière action annulée.
+auto redo = [&]() {
+    if (redoHistory.Empty())
+        return;
+
+    undoHistory.PushBack(captureSnapshot());
+
+    const usize last = redoHistory.Size() - 1;
+    if (restoreSnapshot(redoHistory[last]))
+        redoHistory.RemoveAt(last);
+    else
+        undoHistory.RemoveAt(undoHistory.Size() - 1);
+};
     NkVector<NkString> recents;
 
     // ── NKGui : le panneau de propriétés escamotable ────────────────────────
@@ -803,6 +909,8 @@ int nkmain(const NkEntryState &state) {
             loadFailTicks = 400;
             return -1;
         }
+// Sauvegarde la planche avant l'importation de l'image.
+pushUndoSnapshot();
         board.AddItem(world, w, h, NkString(path));
         textures.PushBack(tex);
         sources.PushBack(traits::NkMove(srcBytes));
@@ -845,6 +953,8 @@ int nkmain(const NkEntryState &state) {
                 memory::NkFree(png); // alloué via NkAlloc (contrat NKIResource)
             }
         }
+// Sauvegarde la planche avant le collage.
+pushUndoSnapshot();
         board.AddItem(world, clip.width, clip.height, NkString());
         textures.PushBack(tex);
         sources.PushBack(traits::NkMove(srcBytes));
@@ -877,6 +987,9 @@ int nkmain(const NkEntryState &state) {
 
     auto removeSelected = [&]() {
         NkVector<nkref::int32> removed;
+// Sauvegarde uniquement si une image est sélectionnée.
+if (board.HasSelection())
+    pushUndoSnapshot();
         board.RemoveSelected(removed);
         for (int32 k = (int32)removed.Size() - 1; k >= 0; --k) {
             const usize idx = (usize)removed[(usize)k];
@@ -909,8 +1022,19 @@ int nkmain(const NkEntryState &state) {
     };
 
     auto reorderActive = [&](bool up) {
-        const int32 old = board.active;
-        const int32 other = board.RaiseActive(up);
+       const int32 old = board.active;
+
+// Vérifie qu'un déplacement est possible avant de sauvegarder.
+if (old < 0 || old >= (int32)board.items.Size())
+    return;
+
+if ((up && old == 0) || (!up && old == (int32)board.items.Size() - 1))
+    return;
+
+// Sauvegarde avant le changement d'ordre.
+pushUndoSnapshot();
+
+const int32 other = board.RaiseActive(up);
         if (other >= 0 && old >= 0) {
             NkTexture *tmp = textures[(usize)old];
             textures[(usize)old] = textures[(usize)other];
@@ -1107,6 +1231,9 @@ int nkmain(const NkEntryState &state) {
 
     // Vide la planche courante (textures comprises).
     auto clearBoard = [&]() {
+// Réinitialise les historiques pour ne pas mélanger les planches.
+undoHistory.Clear();
+redoHistory.Clear();
         for (usize i = 0; i < textures.Size(); ++i)
             alloc.Delete(textures[i]);
         textures.Clear();
@@ -1358,7 +1485,9 @@ int nkmain(const NkEntryState &state) {
                     // Mode crayon : le glisser TRACE (pas de sélection, pas de
                     // déplacement de fenêtre — on ressort par D ou le panneau).
                     const math::NkVec2f w = view.PixelToWorld({px, py}, vp);
-                    board.BeginStroke(penR, penG, penB, penWidthPx / view.zoom, w);
+                   // Sauvegarde la planche avant de commencer un nouveau trait.
+pushUndoSnapshot();
+board.BeginStroke(penR, penG, penB, penWidthPx / view.zoom, w);
                     mode = NkMode::Draw;
                 } else if (mb->IsLeft()) {
                     const bool ctrl = mb->GetModifiers().ctrl;
@@ -1371,6 +1500,8 @@ int nkmain(const NkEntryState &state) {
                         for (int32 k = 0; k < 4 && !onHandle; ++k) {
                             const math::NkVec2f hp = view.WorldToPixel(c[k], vp);
                             if (math::NkAbs(hp.x - px) <= 7.0f && math::NkAbs(hp.y - py) <= 7.0f) {
+// Sauvegarde avant le redimensionnement.
+pushUndoSnapshot();
                                 mode = NkMode::ScaleCorner;
                                 grabCorner = k;
                                 grabAnchorWorld = c[(k + 2) % 4]; // le coin OPPOSÉ ne bouge pas
@@ -1387,6 +1518,8 @@ int nkmain(const NkEntryState &state) {
                         if (!onHandle) {
                             const math::NkVec2f rh = rotationHandlePix(it, vp);
                             if (math::NkAbs(rh.x - px) <= 8.0f && math::NkAbs(rh.y - py) <= 8.0f) {
+// Sauvegarde avant la rotation.
+pushUndoSnapshot();
                                 mode = NkMode::Rotate;
                                 grabRotDeg = it.rotationDeg;
                                 const math::NkVec2f mw2 = view.PixelToWorld({px, py}, vp);
@@ -1402,7 +1535,9 @@ int nkmain(const NkEntryState &state) {
                     if (!onHandle) {
                         const int32 hit = selectAtPixel(px, py, ctrl);
                         if (hit >= 0) {
-                            mode = NkMode::DragItems;
+                            // Sauvegarde l'état avant le déplacement pour permettre Ctrl+Z.
+pushUndoSnapshot();
+mode = NkMode::DragItems;
                         } else if (ctrl || !dragEmptyMovesWindow) {
                             mode = NkMode::RectSelect;
                             rectStartPix = {px, py};
@@ -1538,14 +1673,25 @@ int nkmain(const NkEntryState &state) {
                         }
 
                     // Commandes originales de NkRef.
+                    // Annuler la dernière action (Ctrl+Z).
+} else if (k == NkKey::NK_Z && ctrl) {
+    undo();
+
+// Rétablir la dernière action (Ctrl+Y).
+} else if (k == NkKey::NK_Y && ctrl) {
+    redo();
                     } else if (k == NkKey::NK_DELETE) {
                         removeSelected();
-                    } else if (k == NkKey::NK_X && board.HasSelection()) {
-                        board.MirrorSelected(true);
-                        boardDirty = true;
-                    } else if (k == NkKey::NK_Y && board.HasSelection()) {
-                        board.MirrorSelected(false);
-                        boardDirty = true;
+                } else if (k == NkKey::NK_X && board.HasSelection()) {
+    // Sauvegarde avant le miroir horizontal.
+    pushUndoSnapshot();
+    board.MirrorSelected(true);
+    boardDirty = true;
+} else if (k == NkKey::NK_Y && board.HasSelection()) {
+    // Sauvegarde avant le miroir vertical.
+    pushUndoSnapshot();
+    board.MirrorSelected(false);
+    boardDirty = true;
                     } else if (k == NkKey::NK_PAGE_UP) {
                         reorderActive(true);
                     } else if (k == NkKey::NK_PAGE_DOWN) {
@@ -1570,7 +1716,9 @@ int nkmain(const NkEntryState &state) {
                     } else if (k == NkKey::NK_G && !ctrl) {
                         showGrid = !showGrid;
                     } else if (k == NkKey::NK_P && ctrl) {
-                        board.Pack(16.0f);
+                        // Sauvegarde la planche avant le réarrangement.
+pushUndoSnapshot();
+board.Pack(16.0f);
                         boardDirty = true;
                     } else if (k == NkKey::NK_T) {
                         window.SetAlwaysOnTop(!window.IsAlwaysOnTop());
@@ -1755,24 +1903,48 @@ int nkmain(const NkEntryState &state) {
                     }
                 }
                 nkgui::SliderFloat(gui, "Epaisseur", penWidthPx, 1.0f, 24.0f);
-                if (nkgui::Button(gui, "Annuler le dernier trait")) {
-                    board.UndoStroke();
-                    boardDirty = true;
-                }
-                if (nkgui::Button(gui, "Effacer tous les traits")) {
-                    board.ClearStrokes();
-                    boardDirty = true;
-                }
+               if (nkgui::Button(gui, "Annuler le dernier trait")) {
+    // Sauvegarde uniquement s'il existe un trait.
+    if (!board.strokes.Empty()) {
+        pushUndoSnapshot();
+        board.UndoStroke();
+        boardDirty = true;
+    }
+}
+               if (nkgui::Button(gui, "Effacer tous les traits")) {
+    // Sauvegarde uniquement si des traits existent.
+    if (!board.strokes.Empty()) {
+        pushUndoSnapshot();
+        board.ClearStrokes();
+        boardDirty = true;
+    }
+}
                 nkgui::Separator(gui);
                 if (board.active >= 0 && board.active < (int32)board.items.Size()) {
                     nkref::NkRefItem &it = board.items[(usize)board.active];
                     nkgui::Text(gui, "Image active");
-                    if (nkgui::SliderFloat(gui, "Opacite", it.opacity, 0.05f, 1.0f))
-                        boardDirty = true;
-                    if (nkgui::Checkbox(gui, "Miroir X (X)", it.mirrorX))
-                        boardDirty = true;
-                    if (nkgui::Checkbox(gui, "Miroir Y (Y)", it.mirrorY))
-                        boardDirty = true;
+                // Modifie l'opacité uniquement si sa valeur change.
+float32 nouvelleOpacite = it.opacity;
+if (nkgui::SliderFloat(gui, "Opacite", nouvelleOpacite, 0.05f, 1.0f)) {
+    pushUndoSnapshot();
+    it.opacity = nouvelleOpacite;
+    boardDirty = true;
+}
+
+// Modifie les miroirs uniquement si leur état change.
+bool nouveauMiroirX = it.mirrorX;
+if (nkgui::Checkbox(gui, "Miroir X (X)", nouveauMiroirX)) {
+    pushUndoSnapshot();
+    it.mirrorX = nouveauMiroirX;
+    boardDirty = true;
+}
+
+bool nouveauMiroirY = it.mirrorY;
+if (nkgui::Checkbox(gui, "Miroir Y (Y)", nouveauMiroirY)) {
+    pushUndoSnapshot();
+    it.mirrorY = nouveauMiroirY;
+    boardDirty = true;
+}
                     if (nkgui::Button(gui, "Supprimer (Suppr)"))
                         removeSelected();
                 } else {
