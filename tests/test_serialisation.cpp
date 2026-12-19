@@ -57,14 +57,18 @@ int main() {
     // Vérifier les propriétés de l'image et ses octets.
     if (imagesChargees.Size() != 1)
         return 3;
+
     if (imagesChargees[0].item.texW != 100 ||
         imagesChargees[0].item.texH != 80)
         return 4;
+
     if (imagesChargees[0].item.scale != 1.5f ||
         imagesChargees[0].item.rotationDeg != 30.0f)
         return 5;
+
     if (imagesChargees[0].src.Size() != sizeof(imageData))
         return 6;
+
     for (usize i = 0; i < sizeof(imageData); ++i) {
         if (imagesChargees[0].src[i] != imageData[i])
             return 7;
@@ -74,10 +78,12 @@ int main() {
     if (traitsCharges.Size() != 1 ||
         traitsCharges[0].points.Size() != 2)
         return 8;
+
     if (vueChargee.center.x != 5.0f ||
         vueChargee.center.y != 6.0f ||
         vueChargee.zoom != 2.0f)
         return 9;
+
     if (!themeCharge || grilleChargee)
         return 10;
 
@@ -87,12 +93,33 @@ int main() {
 
     if (secondeSauvegarde.Size() != donnees.Size())
         return 11;
+
     for (usize i = 0; i < donnees.Size(); ++i) {
         if (secondeSauvegarde[i] != donnees[i])
             return 12;
     }
 
-    // Vérifier qu'une sauvegarde tronquée est rejetée.
+    // Vérifier la compatibilité avec un ancien fichier v1.
+    NkVector<uint8> ancienneSauvegarde;
+
+    // Copier les données du fichier actuel.
+    for (usize i = 0; i < donnees.Size(); ++i)
+        ancienneSauvegarde.PushBack(donnees[i]);
+
+    // Simuler l'ancien octet réservé : zéro signifie grille affichée.
+    ancienneSauvegarde[21] = 0;
+
+    if (!NkRefDeserialize(ancienneSauvegarde.Data(),
+                          ancienneSauvegarde.Size(),
+                          imagesChargees, traitsCharges, vueChargee,
+                          themeCharge, grilleChargee))
+        return 16;
+
+    // Vérifier que la grille est affichée après le chargement.
+    if (!grilleChargee)
+        return 17;
+
+    // Vérifier qu'une signature incorrecte est rejetée.
     uint8 signatureOriginale = donnees[0];
     donnees[0] = 0;
 
@@ -115,6 +142,8 @@ int main() {
 
     // Restaurer la version originale.
     donnees[4] = versionOriginale;
+
+    // Vérifier qu'une sauvegarde tronquée est rejetée.
     if (NkRefDeserialize(donnees.Data(), donnees.Size() - 1,
                          imagesChargees, traitsCharges, vueChargee,
                          themeCharge, grilleChargee))
