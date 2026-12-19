@@ -93,6 +93,28 @@ int main() {
     }
 
     // Vérifier qu'une sauvegarde tronquée est rejetée.
+    uint8 signatureOriginale = donnees[0];
+    donnees[0] = 0;
+
+    if (NkRefDeserialize(donnees.Data(), donnees.Size(),
+                         imagesChargees, traitsCharges, vueChargee,
+                         themeCharge, grilleChargee))
+        return 14;
+
+    // Restaurer la signature originale.
+    donnees[0] = signatureOriginale;
+
+    // Vérifier qu'une version inconnue est rejetée.
+    uint8 versionOriginale = donnees[4];
+    donnees[4] = 99;
+
+    if (NkRefDeserialize(donnees.Data(), donnees.Size(),
+                         imagesChargees, traitsCharges, vueChargee,
+                         themeCharge, grilleChargee))
+        return 15;
+
+    // Restaurer la version originale.
+    donnees[4] = versionOriginale;
     if (NkRefDeserialize(donnees.Data(), donnees.Size() - 1,
                          imagesChargees, traitsCharges, vueChargee,
                          themeCharge, grilleChargee))
