@@ -1,4 +1,4 @@
-﻿# Tests de regression - Projet AN2-08
+# Tests de regression - Projet AN2-08
 
 ## 1. Objectif
 Verifier que les nouvelles fonctionnalites fonctionnent sans casser les fonctions existantes de NkRef.
@@ -52,5 +52,3 @@ Resultat : compilation reussie lors des essais precedents.
 
 Les statuts doivent etre actualises apres execution des tests sur la branche main.
 Les fonctionnalites non verifiees ne doivent pas etre declarees reussies.
-
-
