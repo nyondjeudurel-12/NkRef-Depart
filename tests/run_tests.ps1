@@ -8,7 +8,7 @@ Write-Host "`n=== TESTS AUTOMATIQUES NKREF ===" -ForegroundColor Cyan
 
 # Compiler le programme de test.
 clang++ -std=c++17 -Wall `
-    -I ".\Kits\include" `
+    -I ".\Kits\NKCanvasReseau-1.1.0-windows-x86_64-clang18-libcxx-statique\NKCanvasReseau\include" `
     -I ".\src" `
     -c ".\tests\test_serialisation.cpp" `
     -o ".\tests\test_serialisation.o"
@@ -20,7 +20,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # Créer l'exécutable.
 clang++ ".\tests\test_serialisation.o" `
-    -L".\Kits\lib\Debug-Windows" `
+    -L".\Kits\NKCanvasReseau-1.1.0-windows-x86_64-clang18-libcxx-statique\NKCanvasReseau\lib\Debug-Windows" `
     "-Wl,--start-group" `
     -lNKContainers -lNKMath -lNKMemory -lNKCore `
     "-Wl,--end-group" `
@@ -41,3 +41,4 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host "`nSUCCES : tous les tests sont passes." -ForegroundColor Green
 exit 0
+
