@@ -34,6 +34,7 @@
 #include "NKEvent/NkDropEvent.h"
 #include "NKLogger/NkLog.h"
 #include "NKTime/NkTime.h"
+#include "NKMath/NkRandom.h" // Génération de nombres aléatoires
 
 #include "NKCanvas/Renderer/Targets/NkRenderWindow.h"
 #include "NKCanvas/Core/NkContextDesc.h"
@@ -554,6 +555,30 @@ NKENTSEU_DEFINE_APP_DATA(([]() {
     d.appVersion = "0.3.1";
     return d;
 })());
+// Mélange les indices des images sans répétition (algorithme Fisher-Yates).
+void NkRefMelangerImages(NkVector<uint32> &ordre, uint32 nombreImages) {
+        // Reconstruire la liste des indices disponibles.
+        ordre.Clear();
+
+        for (uint32 i = 0; i < nombreImages; ++i) {
+                ordre.PushBack(i);
+        }
+
+        // Mélanger les indices dans un ordre aléatoire.
+        auto &random = nkentseu::math::NkRandom::Instance();
+
+        for (uint32 i = nombreImages; i > 1; --i) {
+                uint32 j = static_cast<uint32>(
+                        random.NextInt32(0, static_cast<int32>(i))
+                );
+
+                // Échanger les deux indices.
+                uint32 temporaire = ordre[i - 1];
+                ordre[i - 1] = ordre[j];
+                ordre[j] = temporaire;
+        }
+}
+
 
 int nkmain(const NkEntryState &state) {
     (void)state;
@@ -607,6 +632,19 @@ int nkmain(const NkEntryState &state) {
     // encodé pour un collage) — même index que board.items/textures. C'est ce
     // que le .nkref embarque : l'affichage peut être réduit, les données non.
     NkVector<NkVector<uint8>> sources;
+           // Gestion des séances de croquis
+    NkVector<uint32> sessionImages; // Indices des images dans l'ordre aléatoire
+    usize sessionIndex = 0;         // Position de l'image actuelle
+
+    bool sessionActive = false;     // Indique si une séance est en cours
+    bool sessionPaused = false;     // Indique si la séance est en pause
+
+    float32 poseDuration = 60.0f;   // Durée d'une pose en secondes
+    float32 poseElapsed = 0.0f;     // Temps écoulé sur la pose actuelle
+    float32 sessionElapsed = 0.0f; // Durée totale de la séance, hors pauses.
+
+    int32 sessionImageIndex = -1;   // Image actuellement affichée
+    uint32 sessionPoseCount = 0;    // Nombre de poses présentée
     auto &alloc = memory::NkGetDefaultAllocator();
 
     // ── La planche en tant que FICHIER ──────────────────────────────────────
@@ -667,19 +705,7 @@ int nkmain(const NkEntryState &state) {
     // "Epaisseur (p...".
     constexpr float32 kMenuW = 228.0f, kMenuH = 620.0f, kSubW = 210.0f, kSubH = 250.0f;
     NkClock clock;
-
-    // ── Séance de croquis ─────────────────────────────
-    bool sessionActive = false;
-    bool sessionPaused = false; // Indique si la séance est en pause.
-
-    float32 poseDuration = 60.0f; // Une pose dure 60 secondes.
-    float32 poseElapsed = 0.0f;   // Temps écoulé sur la pose actuelle.
-    float32 sessionElapsed = 0.0f; // Durée totale de la séance, hors pauses.
-    
-    int32 sessionImageIndex = -1; // Image actuellement affichée.
-    uint32 sessionPoseCount = 0;  // Nombre de poses présentées.
     NkAgentHooks agent;
-
     agent.Read();
     int32 agentFrame = 0;
 
@@ -1040,7 +1066,7 @@ int nkmain(const NkEntryState &state) {
             recents.PushBack(cur);
     };
     loadRecents();
-    // ── Historique des séances de croquis ─────────────────────
+    // Historique des séances de croquis.
     NkVector<NkString> sessionHistory;
 
     // Charger les anciennes séances depuis le fichier.
@@ -1081,6 +1107,7 @@ int nkmain(const NkEntryState &state) {
     };
 
     loadSessionHistory();
+
     // Enregistre la planche à `path`. Sérialisation DÉTERMINISTE : deux
     // enregistrements de la même planche = mêmes octets (test de round-trip).
     auto saveBoardTo = [&](const NkString &path) -> bool {
@@ -1259,49 +1286,59 @@ int nkmain(const NkEntryState &state) {
 
     while (running && window.IsOpen()) {
         const float32 dt = clock.Tick().delta;
-        // Mise à jour du chronomètre de la séance.
-       // Mise à jour du chronomètre de la séance.
-       if (sessionActive && !sessionPaused) {
-           poseElapsed += dt;
-           sessionElapsed += dt;
 
-           // La durée de la pose actuelle est terminée.
-           if (poseElapsed >= poseDuration) {
-               poseElapsed = 0.0f;
 
-               // Vérifier s'il reste une image à présenter.
-               if (sessionImageIndex + 1 < (int32)board.items.Size()) {
-                   sessionImageIndex++;
-                   sessionPoseCount++;
-                } else {
-                   // Toutes les images ont été présentées.
-
-                   // Récupérer la date du jour.
-                   NkString date = nkentseu::NkDate::GetCurrent().ToString();
-
-                   // Préparer les informations de la séance.
-                   char details[80];
-                   NkSnprintf(details, sizeof(details),
-                              "%d poses | %d secondes",
-                              (int32)sessionPoseCount,
-                              (int32)sessionElapsed);
-
-                   // Construire et enregistrer la ligne d'historique.
-                   NkString record;
-                   record += date.CStr();
-                   record += " | ";
-                   record += details;
-
-                   sessionHistory.PushBack(record);
-                   saveSessionHistory();
-
-                   sessionActive = false;
-               }
-           }
-       }
         const bool spaceDown = events.GetInputState().keyboard.IsKeyPressed(NkKey::NK_SPACE);
         const math::NkVec2u szNow = target.GetSize();
         const math::NkVec2f vp{(float32)szNow.x, (float32)szNow.y};
+        auto cadrerImageSession = [&](uint32 index) {
+            // Récupérer l'image à afficher.
+            const nkref::NkRefItem &it = board.items[index];
+
+            // Vérifier que les dimensions sont valides.
+            if (it.texW == 0 || it.texH == 0 || it.scale <= 0.0f)
+                return;
+
+            // Centrer la caméra sur l'image.
+            view.center = it.pos;
+
+            // Calculer les dimensions de l'image.
+            const float32 largeur = (float32)it.texW * it.scale;
+            const float32 hauteur = (float32)it.texH * it.scale;
+
+            // Calculer le zoom pour faire tenir l'image dans la fenêtre.
+            const float32 zoomX = vp.x / largeur;
+            const float32 zoomY = vp.y / hauteur;
+
+            view.zoom = (zoomX < zoomY ? zoomX : zoomY) * 0.90f;
+
+            // Respecter les limites de zoom du moteur.
+            if (view.zoom < nkref::NkRefView::kZoomMin)
+                view.zoom = nkref::NkRefView::kZoomMin;
+
+            if (view.zoom > nkref::NkRefView::kZoomMax)
+                view.zoom = nkref::NkRefView::kZoomMax;
+        };
+        // Mise à jour du chronomètre de la séance.
+               if (sessionActive && !sessionPaused) {
+                   poseElapsed += dt;
+                   sessionElapsed += dt;
+
+                   if (poseElapsed >= poseDuration) {
+                       poseElapsed = 0.0f;
+
+                       if (sessionIndex + 1 < sessionImages.Size()) {
+                           ++sessionIndex;
+                           ++sessionPoseCount;
+                           cadrerImageSession(sessionImages[sessionIndex]);
+                       } else {
+                           sessionActive = false;
+                           sessionHistory.PushBack(
+                               NkDate::GetCurrent().ToString());
+                           saveSessionHistory();
+                       }
+                   }
+               }
 
         // ── Événements ──────────────────────────────────────────────────────
         while (NkEvent *ev = events.PollEvent()) {
@@ -1513,89 +1550,92 @@ int nkmain(const NkEntryState &state) {
                 }
             }
 
-            if (auto *kp = ev->As<NkKeyPressEvent>()) {
-                const NkKey k = kp->GetKey();
-                const bool ctrl = kp->GetModifiers().ctrl;
-                if (k == NkKey::NK_DELETE) {
-                    removeSelected();
-                } else if (k == NkKey::NK_X && board.HasSelection()) {
-                    board.MirrorSelected(true);
-                    boardDirty = true;
-                } else if (k == NkKey::NK_Y && board.HasSelection()) {
-                    board.MirrorSelected(false);
-                    boardDirty = true;
-                } else if (k == NkKey::NK_PAGE_UP) {
-                    reorderActive(true);
-                } else if (k == NkKey::NK_PAGE_DOWN) {
-                    reorderActive(false);
-                } else if (k == NkKey::NK_V && ctrl) {
-                    pasteClipboard(view.PixelToWorld(mousePix, vp));
-                } else if (k == NkKey::NK_C && ctrl) {
-                    copyActive();
-                } else if (k == NkKey::NK_S && ctrl) {
-                    if (kp->GetModifiers().shift)
-                        doSaveAs();
-                    else
-                        doSave();
-                } else if (k == NkKey::NK_O && ctrl) {
-                    doOpen();
-                } else if (k == NkKey::NK_K && ctrl) {
-                    doNew(); // Nouvelle planche — Ctrl+K, comme PureRef (New Scene)
-                } else if (k == NkKey::NK_P && !ctrl && sessionActive) {
+                if (auto *kp = ev->As<NkKeyPressEvent>()) {
+                    const NkKey k = kp->GetKey();
+                    const bool ctrl = kp->GetModifiers().ctrl;
+
+                    // F5 : démarrer une séance de croquis.
+                    if (k == NkKey::NK_F5) {
+                        if (board.items.Size() > 0) {
+                            // Mélanger les images sans répétition.
+                            NkRefMelangerImages(
+                                sessionImages,
+                                static_cast<uint32>(board.items.Size())
+                            );
+
+                            // Démarrer la séance.
+                            sessionIndex = 0;
+                            sessionActive = true;
+
+                            // Cadrer la première image.
+                            cadrerImageSession(sessionImages[sessionIndex]);
+                        }
+
+                    // Échap : quitter la séance.
+                    } else if (k == NkKey::NK_ESCAPE && sessionActive) {
+                        sessionActive = false;
+
+                    // Flèche droite : image suivante.
+                    } else if (k == NkKey::NK_RIGHT && sessionActive) {
+                        if (sessionIndex + 1 < sessionImages.Size()) {
+                            ++sessionIndex;
+                            cadrerImageSession(sessionImages[sessionIndex]);
+                        } else {
+                            // Toutes les images ont été affichées.
+                            sessionActive = false;
+                        }
+
+                    // Flèche gauche : image précédente.
+                    } else if (k == NkKey::NK_LEFT && sessionActive) {
+                        if (sessionIndex > 0) {
+                            --sessionIndex;
+                            cadrerImageSession(sessionImages[sessionIndex]);
+                        }
+
+                    // Commandes originales de NkRef.
+                    } else if (k == NkKey::NK_DELETE) {
+                        removeSelected();
+                    } else if (k == NkKey::NK_X && board.HasSelection()) {
+                        board.MirrorSelected(true);
+                        boardDirty = true;
+                    } else if (k == NkKey::NK_Y && board.HasSelection()) {
+                        board.MirrorSelected(false);
+                        boardDirty = true;
+                    } else if (k == NkKey::NK_PAGE_UP) {
+                        reorderActive(true);
+                    } else if (k == NkKey::NK_PAGE_DOWN) {
+                        reorderActive(false);
+                    } else if (k == NkKey::NK_V && ctrl) {
+                        pasteClipboard(view.PixelToWorld(mousePix, vp));
+                    } else if (k == NkKey::NK_C && ctrl) {
+                        copyActive();
+                    } else if (k == NkKey::NK_S && ctrl) {
+                        if (kp->GetModifiers().shift)
+                            doSaveAs();
+                        else
+                            doSave();
+                    } else if (k == NkKey::NK_O && ctrl) {
+                        doOpen();
+                    } else if (k == NkKey::NK_K && ctrl) {
+                        doNew();
+                     } else if (k == NkKey::NK_P && !ctrl && sessionActive) {
                         sessionPaused = !sessionPaused;
-                } else if (k == NkKey::NK_N && !ctrl && sessionActive) {
-                            // Passer manuellement à la pose suivante.
-                            poseElapsed = 0.0f;
-
-                            if (sessionImageIndex + 1 < (int32)board.items.Size()) {
-                                sessionImageIndex++;
-                                sessionPoseCount++;
-                          } else {
-                              // La dernière pose est terminée.
-
-                              // Récupérer la date du jour.
-                              NkString date = nkentseu::NkDate::GetCurrent().ToString();
-
-                              // Préparer les informations de la séance.
-                              char details[80];
-                              NkSnprintf(details, sizeof(details),
-                                         "%d poses | %d secondes",
-                                         (int32)sessionPoseCount,
-                                         (int32)sessionElapsed);
-
-                              // Construire et enregistrer la ligne d'historique.
-                              NkString record;
-                              record += date.CStr();
-                              record += " | ";
-                              record += details;
-
-                              sessionHistory.PushBack(record);
-                              saveSessionHistory();
-
-                              sessionActive = false;
-                              sessionPaused = false;
-                          }
-                } else if (k == NkKey::NK_D && !ctrl) {
-                    penMode = !penMode; // bascule crayon (aussi dans le panneau)
-                } else if (k == NkKey::NK_G && !ctrl) {
-                    showGrid = !showGrid; // grille (aussi dans panneau/Réglages)
-                } else if (k == NkKey::NK_P && ctrl) {
-                    // « Pack » : rangement compact (sélection ≥ 2, sinon tout).
-                    board.Pack(16.0f);
-                    boardDirty = true;
-                } else if (k == NkKey::NK_T) {
-                    // Toujours-devant — l'API « fenêtre discrète » de NKWindow.
-                    // Une bascule clavier en attendant le menu clic droit (Étape 3/4).
-                    window.SetAlwaysOnTop(!window.IsAlwaysOnTop());
-                    titleCooldown = 0; // reflète l'état dans le titre tout de suite
-                } else if (k >= NkKey::NK_NUM1 && k <= NkKey::NK_NUM0) {
-                    // Opacité de fenêtre : 1..9 = 10..90 %, 0 = opaque (comme les
-                    // presets PureRef). Enum contigu NUM1..NUM9 puis NUM0.
-                    const int32 n = (int32)k - (int32)NkKey::NK_NUM1 + 1; // 1..10
-                    window.SetOpacity(n >= 10 ? 1.0f : (float32)n * 0.1f);
-                    titleCooldown = 0;
+                    } else if (k == NkKey::NK_D && !ctrl) {
+                        penMode = !penMode;
+                    } else if (k == NkKey::NK_G && !ctrl) {
+                        showGrid = !showGrid;
+                    } else if (k == NkKey::NK_P && ctrl) {
+                        board.Pack(16.0f);
+                        boardDirty = true;
+                    } else if (k == NkKey::NK_T) {
+                        window.SetAlwaysOnTop(!window.IsAlwaysOnTop());
+                        titleCooldown = 0;
+                    } else if (k >= NkKey::NK_NUM1 && k <= NkKey::NK_NUM0) {
+                        const int32 n = (int32)k - (int32)NkKey::NK_NUM1 + 1;
+                        window.SetOpacity(n >= 10 ? 1.0f : (float32)n * 0.1f);
+                        titleCooldown = 0;
+                    }
                 }
-            }
 
             if (auto *df = ev->As<NkDropFileEvent>()) {
                 // (20/11/2026) UNE PLANCHE DEPOSEE S'OUVRE. Rodolf : « quand je glisse un .nkref, rien ne se charge ;
@@ -1793,25 +1833,19 @@ int nkmain(const NkEntryState &state) {
                 } else {
                     nkgui::Text(gui, "(aucune image active)");
                 }
+
                 // ── Séance de croquis ─────────────────────
                 if (nkgui::CollapsingHeader(gui, "Seance de croquis")) {
                     // Bouton pour démarrer ou recommencer une séance.
-                   if (!sessionActive) {
-                       if (board.items.Empty()) {
-                           nkgui::Text(gui, "Ajoutez une image avant de demarrer.");
-                       } else if (nkgui::Button(gui, "Demarrer la seance")) {
-                           sessionActive = true;
-                           sessionPaused = false;
-                           poseElapsed = 0.0f;
-                           sessionElapsed = 0.0f; // Reinitialiser la duree totale.
-                           
-                           // La séance commence avec la première image de la planche.
-                           sessionImageIndex = 0;
-                           sessionPoseCount = 1;
-                       }
-                   } else {
-                       nkgui::Text(gui, "Seance en cours");
-                   }
+                    if (!sessionActive) {
+                        if (nkgui::Button(gui, "Demarrer la seance")) {
+                            sessionActive = true;
+                            sessionPaused = false;
+                            poseElapsed = 0.0f;
+                        }
+                    } else {
+                        nkgui::Text(gui, "Seance en cours");
+                    }
 
                     // Affichage du temps écoulé.
                     const int32 elapsedSeconds = (int32)poseElapsed;
@@ -1823,16 +1857,7 @@ int nkmain(const NkEntryState &state) {
                                "Temps ecoule : %02d:%02d", minutes, seconds);
                     nkgui::Text(gui, timerLabel);
                 }
-                // ── Historique des séances ─────────────────
-                        if (nkgui::CollapsingHeader(gui, "Historique des seances")) {
-                            if (sessionHistory.Empty()) {
-                                nkgui::Text(gui, "Aucune seance enregistree.");
-                            } else {
-                                for (usize i = 0; i < sessionHistory.Size(); ++i) {
-                                    nkgui::Text(gui, sessionHistory[i].CStr());
-                                }
-                            }
-                        }        
+
                 if (nkgui::CollapsingHeader(gui, "Gestes")) {
                     nkgui::Text(gui, "Molette : zoom au curseur");
                     nkgui::Text(gui, "Milieu / Espace+glisser : pan");
@@ -2142,9 +2167,21 @@ int nkmain(const NkEntryState &state) {
         // une planche de dizaines de photos ne doit coûter que ce qui est
         // VISIBLE (le GPU de cette machine n'aime pas les pics — et dessiner
         // hors écran ne sert à rien).
-        for (usize i = 0; i < board.items.Size(); ++i) {
-            if (sessionActive && (int32)i != sessionImageIndex)
-                continue;
+      // En séance, afficher uniquement l'image sélectionnée.
+       // En dehors d'une séance, afficher toute la planche.
+       usize debutImage = 0;
+       usize finImage = board.items.Size();
+
+       if (sessionActive && sessionIndex < sessionImages.Size()) {
+           const usize indexImage = sessionImages[sessionIndex];
+
+           if (indexImage < board.items.Size()) {
+               debutImage = indexImage;
+               finImage = indexImage + 1;
+           }
+       }
+
+       for (usize i = debutImage; i < finImage; ++i) {
             const nkref::NkRefItem &it = board.items[i];
             NkTexture *tex = textures[i];
             if (!tex || !tex->IsValid())
@@ -2473,8 +2510,8 @@ int nkmain(const NkEntryState &state) {
         if (agent.exitFrame > 0 && agentFrame >= agent.exitFrame)
             running = false; // >= : même si une frame saute, on sort toujours
 
-        NkChrono::Sleep(8.0);
-    }
+      NkChrono::Sleep(8.0);
+  }
 
     // Libération des textures AVANT la mort du contexte GL (target vit encore).
     for (usize i = 0; i < textures.Size(); ++i)
